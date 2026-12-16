@@ -46,6 +46,37 @@ function answers(body: unknown): { fetch: typeof fetch; calls: () => number } {
 }
 
 describe('plugin transport connection budget', () => {
+  it.each([401, 403])('releases HTTP %i and waits for a fresh page before retrying', async status => {
+    vi.useFakeTimers()
+    const release = vi.fn()
+    const fetch = vi.fn(async () => new Response(new ReadableStream({ cancel: release }), { status }))
+    __setPluginFetch(fetch)
+    const report = vi.fn()
+    const store = new ClaudeProjectionStore({ report })
+    store.source('first').subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(5_000)
+    store.source('second').subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith('projection-carrier-unavailable', `HTTP ${status}`)
+    store.dispose()
+  })
+
+  it('releases a temporary HTTP error and retries the projection', async () => {
+    vi.useFakeTimers()
+    const failure = new Response('busy', { status: 503 })
+    const fetch = vi.fn().mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(new Response(new ReadableStream()))
+    __setPluginFetch(fetch)
+    const store = new ClaudeProjectionStore()
+    store.source('session').subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(failure.bodyUsed).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    store.dispose()
+  })
+
   it('carries every session on one connection', async () => {
     // The reported bug, as an assertion. The plugin opened one stream per
     // session and the overview subscribes one per LISTED session, so a user

@@ -980,7 +980,7 @@ describe('Claude supervisor', () => {
       ],
       session_id: 'claude-session-1',
     } as SDKMessage)
-    query.push(result('Both deployments are running in the background.'))
+    query.push({ ...result('Both deployments are running in the background.'), duration_api_ms: 100 } as SDKMessage)
     await vi.waitFor(() => expect(runtime.snapshots()[0]?.state).toBe('running'))
     // The turn is still running, so it has no closing total to show yet.
     expect((await projection(runtime)).activities.filter(activity => activity.kind === 'usage')).toEqual([])
@@ -1005,7 +1005,7 @@ describe('Claude supervisor', () => {
     // uncorrelated top-level result while other background work is still
     // running. Publish it as progress without closing the original DSH turn.
     query.push(delta('First task settled; still waiting for the second.'))
-    query.push(result('First task settled; still waiting for the second.'))
+    query.push({ ...result('First task settled; still waiting for the second.'), duration_api_ms: 200 } as SDKMessage)
     await vi.waitFor(() => expect(runtime.snapshots()[0]).toMatchObject({ state: 'running' }))
     expect(followUpReceived).toBe(false)
 
@@ -1020,11 +1020,12 @@ describe('Claude supervisor', () => {
     const followUp = await followUpPromise
     expect(followUp.value?.message.content).toContain('all settled')
     expect(followUp.value?.message.content).toContain('completed or failed')
-    query.push(result('Service one deployed; service two failed.'))
+    query.push({ ...result('Service one deployed; service two failed.'), duration_api_ms: 300 } as SDKMessage)
 
     await expect(collected).resolves.toEqual(expect.arrayContaining([
       { type: 'segment-complete', text: 'Both deployments are running in the background.' },
       { type: 'segment-complete', text: 'First task settled; still waiting for the second.' },
+      expect.objectContaining({ type: 'usage', apiTiming: { ms: 600, tokens: 6 } }),
       { type: 'complete', text: 'Service one deployed; service two failed.' },
     ]))
     expect(runtime.snapshots()[0]).toMatchObject({ state: 'idle' })

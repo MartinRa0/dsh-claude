@@ -7,7 +7,7 @@ import { CLAUDE_PROJECTION_PATH, isClaudeRenderMode } from '../constants.ts'
 import { MAX_MULTIPLEX_SESSIONS } from '../plugin-budget.ts'
 import { MAX_REWIND_RANGES, type ClaudeRewindRange } from '../rewind.ts'
 import { isClaudePermissionMode, isClaudePermissionSelector, type ClaudePermissionModeView, type ClaudePermissionSelector } from '../permission-mode.ts'
-import { pluginProjectionStream } from './plugin-transport.ts'
+import { PluginRequestError, pluginProjectionStream } from './plugin-transport.ts'
 
 export interface ClaudeClientProjection {
   readonly schemaVersion: 1
@@ -626,6 +626,7 @@ export class ClaudeProjectionStore {
    *  retry loop runs every couple of seconds and a beacon per attempt would
    *  be the plugin reporting its own noise. */
   #carrierFailing = false
+  #accessDenied = false
   #controller: AbortController | undefined
   #settle: ReturnType<typeof setTimeout> | undefined
   #running = false
@@ -716,7 +717,7 @@ export class ClaudeProjectionStore {
   #reopen(): void {
     this.#controller?.abort()
     this.#controller = undefined
-    if (this.#disposed || this.#wanted.size === 0) return
+    if (this.#disposed || this.#accessDenied || this.#wanted.size === 0) return
     void this.#run()
   }
 
@@ -769,6 +770,12 @@ export class ClaudeProjectionStore {
           if (!this.#carrierFailing) {
             this.#carrierFailing = true
             this.#report('projection-carrier-unavailable', error instanceof Error ? error.message : String(error))
+          }
+          // A fresh page after sign-in can retry. Changing subscriptions
+          // cannot repair an expired session or an untrusted origin.
+          if (error instanceof PluginRequestError && (error.status === 401 || error.status === 403)) {
+            this.#accessDenied = true
+            return
           }
         } finally {
           if (this.#controller === controller) this.#controller = undefined

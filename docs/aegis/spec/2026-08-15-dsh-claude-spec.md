@@ -223,6 +223,8 @@ every tool has run, so a mirrored call makes the log unreadable on reload
 denials, and nested subagent calls) are left unstamped and the plugin draws
 their tool cards; prose and thinking stay with DSH.
 
+Successful turns may include `replayState.response.claudeApiTiming` with paired SDK API milliseconds and output tokens summed across results. Consumers can compute API throughput even when text was buffered. No timing is inferred from the arrival time of a buffered reply.
+
 The sidecar is written identically in both modes: the diff column, task board,
 rewind, and side queries read it regardless of who paints the transcript.
 
@@ -290,7 +292,7 @@ Full access never bypasses a user question. Missing active-turn ownership, malfo
 
 Register one session-scoped projection source through the public Client session provider. The source opens the same-origin trusted Host NDJSON stream immediately when its first subscriber mounts and only while subscribed: the first line is a validated full snapshot and subsequent lines are validated incremental deltas (transcript text appends, activity upserts, tasks) plus slow-moving metadata and heartbeat lines. Publication to React is coalesced to at most one notification per animation frame, and per-step activity slices keep referential identity so only the streaming step re-renders. A dropped stream reconnects with a fresh snapshot after a bounded delay; the source aborts requests and timers when the session unmounts. Failures degrade to the last verified snapshot and never block the conversation.
 
-The Host endpoint accepts trusted loopback/same-origin GET requests with a bounded encoded session id. It returns schema version, revision, activities, and tasks with non-cacheable headers. It never exposes the sidecar binding or Claude resume identity.
+The Host applies the public Connection request check to every plugin route, including local and LAN requests. Older Hosts without Connection accept only trusted same-origin loopback requests. Each page multiplexes its bounded list of session ids on one stream. Eight readers may coexist per projection route. A ninth gets HTTP 429. The client cancels failed response bodies and suspends retries after 401 or 403 until reload. It returns schema version, revision, activities, and tasks with non-cacheable headers. It never exposes the sidecar binding or Claude resume identity.
 
 A lightweight `ConversationNodeDefinition` starts exactly once at each standard `turn/start` and marks that turn through updates from standard `assistant/message` events whose provider is `claude`. This keeps multi-step turns replay-safe while publishing location data only for Claude-owned turns. A second step-scoped Definition materializes one keyed `chat` node for each Claude assistant step, anchored immediately before that assistant message; its public `conversation.chat.node` renderer folds only the matching sidecar `turn` and `step` into ordered DSH `DisclosureRow` activity rows. A third Definition mounts a plugin-owned active-turn task node from `turn/start`, keeps its anchor near the latest step or assistant event, and removes it at `turn/end`; its renderer stays null until the sidecar owns tasks for that origin turn and then updates the running, completed, or failed launcher without waiting for the turn to close. The completed-only `conversation.chat.turnTail` contribution uses the same launcher after `turn/end`, so active and historical launchers never overlap. Tasks without a known origin turn are not given a detached global UI entry.
 

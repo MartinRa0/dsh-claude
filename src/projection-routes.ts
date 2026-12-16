@@ -81,7 +81,7 @@ function envelope(projection: ClaudeSidecarProjection, meta: ProjectionMeta): Re
   }
 }
 
-/** Register the browser-readable, credential-free sidecar projection endpoint.
+/** Register the sidecar projection endpoint for admitted browser requests.
  *
  *  `GET <path>/:sessionId` returns one snapshot. `GET <path>/multi?sessions=a,b`
  *  returns ONE NDJSON stream carrying every listed session, each line stamped
@@ -294,9 +294,9 @@ export function registerClaudeProjectionRoute(
     kind: 'prefix',
     path: CLAUDE_PROJECTION_PATH,
     methods: ['GET'],
-    // One carrier. A reconnect supersedes the old one rather than stacking.
-    maxConcurrent: 1,
-    streamKey: () => MULTI_SEGMENT,
+    // Each page multiplexes its own sessions. A second device must not
+    // disconnect the first, even when both are watching the same session.
+    maxConcurrent: 8,
     handler: async (res, io) => {
       const target = targetFromUrl(io.url)
       if (target === undefined) {

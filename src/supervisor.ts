@@ -92,12 +92,14 @@ export interface ClaudeSupervisorConfig {
   foregroundBashBackgroundMs?: number
 }
 
+export interface ClaudeApiTiming { ms: number; tokens: number }
+
 export type ClaudeTurnStreamEvent =
   | { type: 'text-delta'; text: string }
   /** One settled Claude thinking block, forwarded only for the native
    *  renderer, which draws it as a DSH reasoning block. */
   | { type: 'thinking'; text: string }
-  | { type: 'usage'; usage: ClaudeUsage }
+  | { type: 'usage'; usage: ClaudeUsage; apiTiming?: ClaudeApiTiming }
   | { type: 'segment-complete'; text: string }
   /** The turn's closing prose, sent under the plugin renderer just before
    *  `complete` so the Host has a final answer to keep outside its fold. */
@@ -247,6 +249,7 @@ interface ActiveTurn {
   thinking: string
   /** Newest single-call prompt accounting; what DSH's context meter divides. */
   requestUsage: ClaudeUsage | undefined
+  apiTiming: ClaudeApiTiming
   /** When this turn was admitted, and when it first put a token on screen.
    *  The transcript has no other clock: activities carry no timestamps. */
   startedAt: number
@@ -890,6 +893,7 @@ export class ClaudeSupervisor {
       transcriptTextOrdinal: undefined,
       thinking: '',
       requestUsage: undefined,
+      apiTiming: { ms: 0, tokens: 0 },
       startedAt: Date.now(),
       firstOutputAt: undefined,
       aborted: false,
@@ -1842,10 +1846,22 @@ export class ClaudeSupervisor {
     }
   }
 
+  // Pair output and API time from each SDK result, including background
+  // progress segments. The Host receives buffered prose, not decode timestamps.
+  #recordApiTiming(active: ActiveTurn, result: Extract<NormalizedSdkMessage, { kind: 'result' }>): void {
+    const ms = result.apiMs
+    const tokens = result.usage.outputTokens
+    if (ms === undefined || !Number.isFinite(ms) || ms <= 0
+      || tokens === undefined || !Number.isSafeInteger(tokens) || tokens < 0) return
+    active.apiTiming.ms += ms
+    active.apiTiming.tokens += tokens
+  }
+
   async #completeProgressSegment(
     active: ActiveTurn,
     result: Extract<NormalizedSdkMessage, { kind: 'result' }>,
   ): Promise<void> {
+    this.#recordApiTiming(active, result)
     if (!active.sawTextDelta && active.text.length === 0 && result.text !== undefined) {
       active.text = result.text
       active.transcriptText = result.text
@@ -1870,6 +1886,7 @@ export class ClaudeSupervisor {
     active: ActiveTurn,
     result: Extract<NormalizedSdkMessage, { kind: 'result' }>,
   ): Promise<void> {
+    this.#recordApiTiming(active, result)
     if (result.usage.inputTokens === undefined && result.usage.outputTokens === undefined && result.usage.cumulativeCostUsd === undefined) return
     // `cumulativeCostUsd` is per query() call, and a respawned Claude process
     // starts a new one, so a session that respawned mid-conversation would
@@ -1884,7 +1901,11 @@ export class ClaudeSupervisor {
       summary: usageSummary(usage),
       usage: this.#timedUsage(active, usage),
     })
-    active.output.push({ type: 'usage', usage: this.#reportedUsage(active, result) })
+    active.output.push({
+      type: 'usage',
+      usage: this.#reportedUsage(active, result),
+      ...(active.apiTiming.tokens > 0 ? { apiTiming: { ...active.apiTiming } } : {}),
+    })
   }
 
   /** What each session has spent across every process it has used. */

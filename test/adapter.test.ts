@@ -280,6 +280,21 @@ describe('DSH stream mapping', () => {
     expect(calls.map(call => call.renderMode)).toEqual(['plugin', 'native'])
   })
 
+  it('passes Claude API timing to Host statistics on successful completion', async () => {
+    const apiTiming = { ms: 1500, tokens: 42 }
+    const adapter = new ClaudeCodeAdapter(supervisorEvents([
+      { type: 'usage', usage: { outputTokens: 42 }, apiTiming },
+      { type: 'complete', text: 'done' },
+    ]), { currentInitiator: () => agent, get: () => agent }, attachmentStore(), claudePreset)
+    const chunks = []
+    for await (const chunk of adapter.stream(options())) chunks.push(chunk)
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      reason: { kind: 'stop' },
+      replayState: { response: { claudeApiTiming: apiTiming } },
+    })
+  })
+
   it('emits only usage and an empty assistant completion anchor while sidecar owns visible text', async () => {
     const adapter = new ClaudeCodeAdapter(supervisorEvents([
       { type: 'text-delta', text: 'hel' },

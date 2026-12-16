@@ -75,7 +75,7 @@ export type NormalizedSdkMessage =
     subtype: string
   }
   | { kind: 'permission-denied'; toolUseId: string; toolName: string; summary: string }
-  | { kind: 'result'; success: boolean; text?: string; errors?: readonly string[]; usage: ClaudeUsage; sessionId: string; userMessageUuid?: string; queuedTurnCount?: number; terminalReason?: string; permissionDenials?: readonly { toolName: string; toolUseId: string }[] }
+  | { kind: 'result'; success: boolean; apiMs?: number; text?: string; errors?: readonly string[]; usage: ClaudeUsage; sessionId: string; userMessageUuid?: string; queuedTurnCount?: number; terminalReason?: string; permissionDenials?: readonly { toolName: string; toolUseId: string }[] }
   | { kind: 'protocol-error'; title: string; detail: unknown }
   /** Claude Code's guess at the user's next prompt; arrives after `result`. */
   | { kind: 'prompt-suggestion'; text: string }
@@ -466,6 +466,7 @@ export function normalizeSdkMessage(message: SDKMessage): NormalizedSdkMessage[]
     // User sends the CLI had not reached when it produced this result: non-zero
     // means at least one more turn follows without further input, so this result
     // is not the end of the turn.
+    const apiMs = finiteNumber(value.duration_api_ms)
     const queuedTurnCount = finiteNumber(value.queued_turn_count)
     const permissionDenials = Array.isArray(value.permission_denials)
       ? value.permission_denials
@@ -487,6 +488,7 @@ export function normalizeSdkMessage(message: SDKMessage): NormalizedSdkMessage[]
       ...(terminalReason === undefined ? {} : { terminalReason }),
       ...(permissionDenials === undefined || permissionDenials.length === 0 ? {} : { permissionDenials }),
       usage: resultUsage(value),
+      ...(apiMs === undefined ? {} : { apiMs }),
       sessionId,
       ...(userMessageUuid === undefined ? {} : { userMessageUuid }),
       ...(queuedTurnCount === undefined ? {} : { queuedTurnCount }),

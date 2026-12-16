@@ -205,13 +205,16 @@ describe('Claude sidecar projection route', () => {
       // A probe that is still out when the next tick lands.
       return await new Promise(() => {})
     })
-    void ctx.handler(request(multi('session/a')), response())
+    const res = response()
+    const pending = ctx.handler(request(multi('session/a')), res)
     await vi.advanceTimersByTimeAsync(0)
     const afterFirstPaint = probes
     // Five intervals with the first sweep still in flight.
     await vi.advanceTimersByTimeAsync(5 * 5_000)
 
     expect(probes - afterFirstPaint).toBe(1)
+    for (const callback of res.closeHandlers) callback()
+    await pending
     vi.useRealTimers()
   })
 
@@ -228,11 +231,13 @@ describe('Claude sidecar projection route', () => {
     } as unknown as ClaudeSidecarRepository
     registerClaudeProjectionRoute(ctx, sidecar, () => true, () => [], async () => await new Promise(() => {}))
     const res = response()
-    void ctx.handler(request(multi('session/a')), res)
+    const pending = ctx.handler(request(multi('session/a')), res)
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(3 * 5_000)
 
     expect(lines(res).filter(line => line.type === 'ping')).toHaveLength(3)
+    for (const callback of res.closeHandlers) callback()
+    await pending
     vi.useRealTimers()
   })
 
@@ -384,5 +389,81 @@ describe('Claude sidecar projection route', () => {
     const timer = setIntervals.mock.results.at(-1)?.value
     expect(timer).toBeDefined()
     expect(clearIntervals).toHaveBeenCalledWith(timer)
+  })
+})
+
+describe('DSH Web admission and concurrent readers', () => {
+  function lanRequest() {
+    return request(multi('session'), {
+      headers: { host: '192.168.1.7:8080' },
+      socket: { remoteAddress: '192.168.1.8' } as IncomingMessage['socket'],
+    })
+  }
+
+  it.each([401, 403])('honors a Host %i on LAN and loopback without opening a stream', async status => {
+    const ctx = context()
+    const requestRejection = vi.fn(() => status)
+    Object.assign(ctx, { get: (name: string) => name === 'connection' ? { requestRejection } : undefined })
+    registerClaudeProjectionRoute(ctx, {} as ClaudeSidecarRepository, () => true)
+    for (const req of [lanRequest(), request(multi('session'))]) {
+      const res = response()
+      await ctx.handler(req, res)
+      expect(requestRejection).toHaveBeenCalledWith(req)
+      expect(res.statusCode).toBe(status)
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.flushed).toBe(false)
+    }
+  })
+
+  it('rejects LAN without Host admission and refuses requests from another site', async () => {
+    const ctx = context()
+    registerClaudeProjectionRoute(ctx, {} as ClaudeSidecarRepository, () => true)
+    const res = response()
+    await ctx.handler(lanRequest(), res)
+    expect(res.statusCode).toBe(403)
+    Object.assign(ctx, { get: () => ({ requestRejection: () => undefined }) })
+    for (const site of ['cross-site', 'same-site']) {
+      const req = lanRequest()
+      req.headers['sec-fetch-site'] = site
+      const denied = response()
+      await ctx.handler(req, denied)
+      expect(denied.statusCode).toBe(403)
+    }
+  })
+
+  it('lets authenticated pages share a session without evicting each other and frees slots', async () => {
+    const ctx = context()
+    const requestRejection = vi.fn(() => undefined)
+    Object.assign(ctx, { get: () => ({ requestRejection }) })
+    const unsubscribe = vi.fn()
+    const sidecar = {
+      read: async () => ({ schemaVersion: 1, revision: 1, activities: [] }),
+      sequence: () => 0,
+      subscribe: () => unsubscribe,
+    } as unknown as ClaudeSidecarRepository
+    registerClaudeProjectionRoute(ctx, sidecar, () => true)
+    const open = () => {
+      const res = response()
+      const pending = ctx.handler(lanRequest(), res)
+      return { res, async close() {
+        for (const callback of res.closeHandlers) callback()
+        await pending
+      } }
+    }
+    const pages = Array.from({ length: 8 }, open)
+    await settled()
+    expect(requestRejection).toHaveBeenCalledTimes(8)
+    for (const page of pages) {
+      expect(page.res.statusCode).toBe(200)
+      expect(lines(page.res)[0]).toMatchObject({ type: 'snapshot', session: 'session' })
+    }
+    const excess = open()
+    expect(excess.res.statusCode).toBe(429)
+    expect(unsubscribe).not.toHaveBeenCalled()
+    await pages.shift()!.close()
+    const replacement = open()
+    expect(replacement.res.statusCode).toBe(200)
+    await Promise.all([...pages, replacement].map(page => page.close()))
+    expect(unsubscribe).toHaveBeenCalledTimes(9)
   })
 })

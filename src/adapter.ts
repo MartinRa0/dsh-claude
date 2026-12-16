@@ -14,7 +14,7 @@ import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import type { ModelInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { CLAUDE_CODE_PRESET_ID, CLAUDE_CODE_PROVIDER, DEFAULT_CLAUDE_RENDER_MODE, type ClaudeRenderMode } from './constants.ts'
-import type { ClaudeSupervisor, ClaudeThinkingMode } from './supervisor.ts'
+import type { ClaudeApiTiming, ClaudeSupervisor, ClaudeThinkingMode } from './supervisor.ts'
 import type { ClaudeUsage } from './events.ts'
 import { claudeModelRow, ensureClaudeModels } from './model-catalog.ts'
 import { formatReviewComments, type ReviewComment } from './review-comments.ts'
@@ -397,6 +397,7 @@ export class ClaudeCodeAdapter extends LlmAdapter {
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
     let pendingUsage: TokenUsage | undefined
+    let apiTiming: ClaudeApiTiming | undefined
     let completed = false
     let blockIndex = 0
     let text = ''
@@ -416,6 +417,7 @@ export class ClaudeCodeAdapter extends LlmAdapter {
       for await (const event of events) {
         if (event.type === 'usage') {
           pendingUsage = tokenUsage(event.usage)
+          apiTiming = event.apiTiming
           continue
         }
         if (event.type === 'text-delta') {
@@ -444,7 +446,11 @@ export class ClaudeCodeAdapter extends LlmAdapter {
         if (event.type === 'segment-complete') continue
         completed = true
         if (pendingUsage !== undefined) yield { type: 'usage', usage: pendingUsage }
-        yield { type: 'finish', reason: { kind: 'stop' } }
+        yield {
+          type: 'finish',
+          reason: { kind: 'stop' },
+          ...(apiTiming === undefined ? {} : { replayState: { response: { claudeApiTiming: apiTiming } } }),
+        }
       }
     } catch (error) {
       if ((error as Error).name === 'AbortError') {

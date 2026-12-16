@@ -328,6 +328,8 @@ async function openStream(
     })
     if (!response.ok || response.body === null) {
       free()
+      // No reader owns an unsuccessful response. Release its data pipe now.
+      await response.body?.cancel().catch(() => undefined)
       if (response.status === 404) {
         throw new PluginRequestError('route-missing', 'The Host is running an older plugin build without this route.', 404)
       }

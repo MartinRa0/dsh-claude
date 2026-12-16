@@ -4,7 +4,15 @@ This fork adds DSH-authorized multi-provider subagents to the Claude preset,
 including provider/model labels in the team UI. See the
 [bridge guide](docs/dsh-subagent-bridge.md) for compatibility, behavior and validation.
 
-## Attention Please
+## Changelog
+
+### 0.1.68 (2026-12-16)
+
+- **LAN access.** Claude routes now use DSH Web's session and origin checks. Authenticated devices can open the live transcript, settings, usage and repository panels through the same DSH address.
+- **Concurrent readers.** Each browser page can watch multiple sessions over one stream. Up to eight pages can read concurrently. At capacity, a new request receives HTTP 429 and retries without disconnecting an existing page.
+- **Edge stability.** The client cancels unread error responses. HTTP 401 and 403 stop transcript retries until the page reloads. Temporary connection failures still retry.
+- **Claude throughput.** The plugin pairs output tokens with SDK API time across background segments and the final result. It exposes the totals as `replayState.response.claudeApiTiming` for compatible Host statistics views. Displaying API throughput requires Host support.
+- **DSH subagents.** This fork includes the [optional delegation bridge](docs/dsh-subagent-bridge.md) and shows provider and model labels in the team panel.
 
 ## 1. Overview
 
@@ -16,11 +24,25 @@ Claude Code remains responsible for its agent loop, tools, `CLAUDE.md`, Skills, 
 
 ### Requirements
 
-- DeepSeek Harness Desktop with compatible public plugin APIs. This package is currently developed against the DSH `0.1.7-rc.2` package line (DSH Desktop 2.0.15) and requires it: 0.1.7 replaced directory-scanned presets with declared ones and renamed the shared icons. A Host still on `0.1.5` must pin `@norman-else/dsh-claude@0.1.57`; plugin 0.1.37 and later import symbols that do not exist on `0.1.1-rc.2`, so a Host on that line must pin `@norman-else/dsh-claude@0.1.36`.
+- DeepSeek Harness Desktop or Web with compatible public plugin APIs. This package is currently developed against the DSH `0.1.7-rc.2` package line (DSH Desktop 2.0.15) and requires it: 0.1.7 replaced directory-scanned presets with declared ones and renamed the shared icons. A Host still on `0.1.5` must pin `@norman-else/dsh-claude@0.1.57`; plugin 0.1.37 and later import symbols that do not exist on `0.1.1-rc.2`, so a Host on that line must pin `@norman-else/dsh-claude@0.1.36`.
 - A local Claude Code installation that is already authenticated.
 - Node.js 20 or later when installing from a source checkout.
 
 The plugin never asks for or stores Claude credentials. Authenticate through the local Claude Code CLI before using the plugin.
+
+### Use Claude from another device on your LAN
+
+Install this fork in the **web** profile on the computer running Claude Code. Start DSH Web on that computer's LAN address, replacing the example address with its own.
+
+```sh
+dsh --profile web --host 192.168.1.10 --port 8080 --no-open
+```
+
+Open the authenticated URL printed by DSH on each trusted device. Keep that URL private. The browser sends its DSH session cookie with plugin requests. Claude runs on the host computer and uses its workspace and permissions. Use a trusted network or configure DSH Web with TLS.
+
+If a page stops receiving updates after a 401, reopen the current launch URL. For a 403, check that the browser address matches the listener or a trusted DSH host. Reload after correcting access. Hosts without the Connection service retain loopback-only access. The plugin does not use forwarded headers to grant access.
+
+Use the source instructions below for this fork's changes. The npm command installs the upstream package.
 
 ### Install from npm
 

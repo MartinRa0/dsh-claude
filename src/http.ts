@@ -1,15 +1,25 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionRequestRejection } from '@deepseek-ai/dsh-client-connection'
 import type { WebRouteKind } from '@deepseek-ai/dsh-host-webserver'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import { ROUTE_BUDGET_MS, type RouteBudget } from './plugin-budget.ts'
 
-/** Accept only loopback, same-origin browser requests to plugin-private routes. */
-export function trustedRequest(req: IncomingMessage): boolean {
+/** Use the same admission decision as the Host API, including on loopback.
+ *  Only legacy Hosts without Connection may use the local-only fallback. */
+function requestRejection(ctx: Context, req: IncomingMessage): ConnectionRequestRejection {
+  const site = req.headers['sec-fetch-site']
+  if (site === 'cross-site' || site === 'same-site') return 403
+  const connection = ctx.get?.('connection')
+  if (connection === undefined) return trustedLoopback(req) ? undefined : 403
+  if (typeof connection?.requestRejection !== 'function') return 403
+  const status = connection.requestRejection(req)
+  return status === undefined || status === 401 ? status : 403
+}
+
+function trustedLoopback(req: IncomingMessage): boolean {
   const remote = req.socket.remoteAddress
   if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') return false
-  const site = req.headers['sec-fetch-site']
-  if (site === 'cross-site') return false
   const host = req.headers.host
   if (host === undefined) return false
   const authority = /^(?:127\.0\.0\.1|\[?::1\]?|localhost)(?::\d+)?$/i
@@ -65,31 +75,27 @@ export interface PluginStreamRoute {
   kind: WebRouteKind
   path: string
   methods: readonly PluginMethod[]
-  /** Hard ceiling on live responses for this path; the oldest is evicted. */
+  /** Hard ceiling on live responses for this path. */
   maxConcurrent: number
-  /** Dedupe identity; a second open with the same key supersedes the first. */
-  streamKey: (url: URL) => string
+  /** Keyed streams supersede stale responses. Independent readers never evict each other. */
+  streamKey?: (url: URL) => string
   handler: (res: ServerResponse, io: PluginRouteIo) => Promise<void>
 }
 
 export type PluginRoute = PluginUnaryRoute | PluginStreamRoute
 
-/** Bounds live streaming responses per path, so a teardown bug cannot become a
- *  permanent connection leak. Registration is per path, not global, because a
- *  wedged projection stream must not evict an in-flight repository setup. */
+/** Each registered route owns its own limit and lifetime. */
 class StreamRegistry {
-  readonly #open = new Map<string, Map<string, () => void>>()
+  readonly #open = new Map<string | symbol, () => void>()
 
-  admit(path: string, key: string, max: number, close: () => void): () => void {
-    let live = this.#open.get(path)
-    if (live === undefined) {
-      live = new Map()
-      this.#open.set(path, live)
-    }
+  admit(key: string | undefined, max: number, close: () => void): (() => void) | undefined {
+    const live = this.#open
     // A reopen under the same identity is the client reconnecting; the older
     // response is the stale one, so it goes rather than the new arrival.
-    live.get(key)?.()
-    live.set(key, close)
+    if (key === undefined && live.size >= max) return undefined
+    const identity = key ?? Symbol()
+    live.get(identity)?.()
+    live.set(identity, close)
     while (live.size > max) {
       const oldest = live.keys().next()
       if (oldest.done === true) break
@@ -98,13 +104,10 @@ class StreamRegistry {
       evict?.()
     }
     return () => {
-      const current = this.#open.get(path)
-      if (current?.get(key) === close) current.delete(key)
+      if (live.get(identity) === close) live.delete(identity)
     }
   }
 }
-
-const streams = new StreamRegistry()
 
 function isPluginMethod(value: string | undefined): value is PluginMethod {
   return value === 'GET' || value === 'POST' || value === 'PATCH' || value === 'DELETE'
@@ -156,6 +159,7 @@ function rejectOn(signal: AbortSignal): Promise<never> {
  * the projection stream reached 53 opens against 33 closes.
  */
 export function registerPluginRoute(ctx: Context, route: PluginRoute): void {
+  const streams = new StreamRegistry()
   const label = `dsh-claude: ${route.path}`
   ctx.effect(() => ctx.webServer.register({
     kind: route.kind,
@@ -165,7 +169,10 @@ export function registerPluginRoute(ctx: Context, route: PluginRoute): void {
       if (!isPluginMethod(method) || !route.methods.includes(method)) {
         return json(res, 405, { error: 'method not allowed' })
       }
-      if (!trustedRequest(req)) return json(res, 403, { error: 'forbidden' })
+      const rejection = requestRejection(ctx, req)
+      if (rejection !== undefined) {
+        return json(res, rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' })
+      }
       // Before any await: a disconnect during setup must still cancel.
       const aborted = new AbortController()
       const abort = (): void => { aborted.abort() }
@@ -177,7 +184,8 @@ export function registerPluginRoute(ctx: Context, route: PluginRoute): void {
       res.on('close', abort)
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (route.mode === 'stream') {
-        const release = streams.admit(route.path, route.streamKey(url), route.maxConcurrent, abort)
+        const release = streams.admit(route.streamKey?.(url), route.maxConcurrent, abort)
+        if (release === undefined) return json(res, 429, { error: 'stream-limit' })
         const io: PluginRouteIo = {
           signal: aborted.signal,
           method,
