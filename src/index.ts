@@ -56,7 +56,7 @@ import { normalizePlanUsage, probePlanUsage, recordPlanUsage } from './plan-usag
 import { registerPlanUsageRoute } from './plan-usage-routes.ts'
 import { ClaudeHostJobs } from './host-jobs.ts'
 import { createPresetModelSync, type ModelSelection } from './preset-model-sync.ts'
-import { readDefaultPermissionMode, readPermissionSelector, readRenderMode, readSupervisorLimitOverrides, readWorktreeBranchPrefix, registerClaudeGlobalSettingsRoute } from './global-settings.ts'
+import { readDefaultPermissionMode, readPermissionSelector, readRenderMode, readSubagentPriority, readSupervisorLimitOverrides, readWorktreeBranchPrefix, registerClaudeGlobalSettingsRoute } from './global-settings.ts'
 
 // The steering contract is published for a plugin that wants to reach a running
 // Claude turn itself: the service name to look up, and the shape it can rely on.
@@ -264,6 +264,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // Cached so the projection can put it on the first snapshot line without a
   // file read; refreshed whenever the Settings panel writes.
   let permissionSelector: ClaudePermissionSelector = await readPermissionSelector()
+  let subagentPriority = await readSubagentPriority()
   const sidecar = new ClaudeSidecarRepository()
   const repositoryStatus = new RepositoryStatusService(subprocess)
   const repositorySetup = new RepositorySetupService(subprocess, {
@@ -279,7 +280,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     setPolicy: (agent, policy) => { ctx.approval.setPolicy(agent, policy as never) },
   }
   const supervisor = new ClaudeSupervisor({
-    subagentBridge: dshSubagentBridgeFactory(ctx),
+    subagentBridge: dshSubagentBridgeFactory(ctx, () => subagentPriority),
     runtime: subprocess,
     approval: ctx.approval,
     userQuestions: ctx.userQuestions,
@@ -576,6 +577,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       onUpdated: async () => {
         await applySettingsOverrides()
         permissionSelector = await readPermissionSelector()
+        subagentPriority = await readSubagentPriority()
         supervisor.limitsChanged()
       },
     })

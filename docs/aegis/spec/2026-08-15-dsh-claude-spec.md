@@ -352,6 +352,10 @@ is enabled; it remains available when that preference is disabled. The bridge
 is absent on older Hosts missing the required optional APIs. Team and task
 sidecars carry requested and observed model metadata separately; missing
 execution evidence is labelled unverified rather than inferred from the Lead.
+The plugin leaves the Host conversation tabs available to Context and Fleet.
+The `subagentPriority` plugin setting controls task recommendations returned
+by model discovery. The optional delegation role is shown in the team and
+carried in the Host catalog label. It does not change admission or execution.
 The [bridge guide](../../dsh-subagent-bridge.md) records the contract and limits.
 
 ### 5.4 Context meter

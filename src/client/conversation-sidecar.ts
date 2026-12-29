@@ -345,6 +345,14 @@ function toolDescription(
   let completed: string
   let failedAction: string
   switch (toolName) {
+    case 'Agent': case 'Task': case 'mcp__dsh_subagents__delegate': {
+      const role = inputString(input, 'subagent_type')
+      const model = inputString(input, 'model')
+      const label = [role, model, description].filter(Boolean).join(' · ')
+      completed = label || toolName
+      failedAction = `delegate ${completed}`
+      break
+    }
     case 'Grep':
       completed = path === undefined ? `Searched for ${pattern ?? 'matches'}` : `Searched ${path} for ${pattern ?? 'matches'}`
       failedAction = path === undefined ? `search for ${pattern ?? 'matches'}` : `search ${path} for ${pattern ?? 'matches'}`

@@ -22,24 +22,10 @@ import { permissionSelectClass as PERMISSION_SELECT_CLASS } from './styles.ts'
  *
  *  The selector matches the CSS Module local name rather than the emitted
  *  class, because only the build-hash prefix changes across Host releases. */
-const SESSION_LOG_CSS = 'button[class*="sessionLogButton"],button[class*="moreButton"][aria-haspopup="menu"]{display:none}'
+const SESSION_LOG_CSS = 'button[class*="sessionLogButton"],[data-slot="conversation.session.header.utilities"] button[class*="moreButton"][aria-haspopup="menu"]{display:none}'
 
-/** A Claude Session has exactly one view, so its header tab strip is a row of
- *  chrome with nothing to choose between. Hiding it shortens the header, and
- *  the Host's divider — an absolutely positioned `header:after` pinned to
- *  `bottom:1px` — rides up with it on its own; only the slack the tab row used
- *  to provide has to be restored as padding.
- *
- *  Scoped through `:has()` to headers carrying this plugin's diff action, so
- *  Sessions driven by other agent presets keep their tabs. The action only
- *  mounts once the projection reports the Session as plugin-owned, so a
- *  freshly opened Session can show the strip for a frame before it collapses.
- *  Host 0.1.7 nests the strip inside the header's Slot outlet, so it is
- *  matched as a descendant rather than a direct child. */
-const HEADER_TABS_CSS = [
-  'header:has(.dsh-claude-header-diff) [role="tablist"]{display:none}',
-  'header:has(.dsh-claude-header-diff){padding-bottom:10px}',
-].join('')
+// Leave the conversation tab strip and overflow menu to the Host. Other
+// plugins contribute views here, including Context and Fleet from dsh-context.
 
 /** The agent-preset seat draws `IconAgentPresetOutlineRegular` at its default 16px.
  *  Swapping it needs one fact CSS cannot read — whether the seat currently
@@ -73,7 +59,7 @@ const PERMISSION_SELECT_CSS = [
  *  which is Claude sessions alone; other presets keep the native one. */
 const AGENT_TEAM_CSS = 'header:has(.dsh-claude-team-root) [data-team-action]{display:none}'
 
-export const HOST_CHROME_CSS = `${SESSION_LOG_CSS}${HEADER_TABS_CSS}${PRESET_SEAT_CSS}${PERMISSION_SELECT_CSS}${AGENT_TEAM_CSS}`
+export const HOST_CHROME_CSS = `${SESSION_LOG_CSS}${PRESET_SEAT_CSS}${PERMISSION_SELECT_CSS}${AGENT_TEAM_CSS}`
 
 /** Install the stylesheet and the one DOM flag it depends on.
  *  @returns a disposer that removes both again. */

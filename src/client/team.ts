@@ -21,6 +21,7 @@ export interface ClaudeTeamMember extends ClaudeTaskModelInfo {
   taskId: string
   name: string
   role: 'lead' | 'teammate'
+  subagentType: string
   status: ClaudeTaskStatus
   description: string
   /** The Agent call that spawned the teammate; its nested calls carry it as parent. */
@@ -95,7 +96,8 @@ export function deriveTeam(activities: readonly ClaudeActivityEvent[], tasks: re
       if (input !== undefined) spawnInputs.set(activity.toolUseId, input)
     }
   }
-  const teammates = tasks.filter(task => task.taskType === TEAMMATE_TASK_TYPE || task.taskType === SUBAGENT_TASK_TYPE)
+  const teammates = tasks.filter(task => task.taskType === TEAMMATE_TASK_TYPE || task.taskType === SUBAGENT_TASK_TYPE
+    || (task.taskType === undefined && (task.bridge || text(task.subagentType) !== undefined)))
   if (teammates.length === 0 && !ordered.some(activity => activity.toolName === 'TaskCreate' || activity.toolName === 'SendMessage')) {
     return EMPTY_TEAM
   }
@@ -106,6 +108,8 @@ export function deriveTeam(activities: readonly ClaudeActivityEvent[], tasks: re
       taskId: task.taskId,
       name: text(spawn?.name) ?? task.description,
       role: 'teammate',
+      subagentType: text(task.subagentType) ?? text(spawn?.subagent_type)
+        ?? (task.bridge ? 'DSH' : task.taskType ?? SUBAGENT_TASK_TYPE),
       ...taskModelInfo(task),
       ...(task.actualModel === undefined && typeof spawn?.model === 'string' ? { requestedModel: spawn.model } : {}),
       status: task.status,
@@ -202,6 +206,21 @@ export function memberStatusKey(status: ClaudeTaskStatus): 'teamStatusRunning' |
 
 export function taskStatusKey(status: ClaudeTeamTaskStatus): 'teamTaskPending' | 'teamTaskInProgress' | 'teamTaskCompleted' {
   return status === 'pending' ? 'teamTaskPending' : status === 'in_progress' ? 'teamTaskInProgress' : 'teamTaskCompleted'
+}
+
+export function memberTypeLabel(member: ClaudeTeamMember, t: (key: ClaudeCodeSettingsKey) => string): string {
+  const type = member.subagentType
+  if (!member.bridge) return `Claude · ${type}`
+  switch (type) {
+    case 'explore': return `DSH · ${t('roleExplore')}`
+    case 'implement': return `DSH · ${t('roleImplement')}`
+    case 'complex-implement': return `DSH · ${t('roleComplexImplement')}`
+    case 'architect': return `DSH · ${t('roleArchitect')}`
+    case 'review': return `DSH · ${t('roleReview')}`
+    case 'general': return `DSH · ${t('roleGeneral')}`
+    case 'DSH': return 'DSH' // Older bridge records carried only the source.
+    default: return `DSH · ${type}`
+  }
 }
 
 /** Never substitute a Lead model for a teammate with missing execution metadata. */

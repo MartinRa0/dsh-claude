@@ -142,11 +142,14 @@ test('real SDK MCP transport advertises tools and enforces whitelist on wire cal
     assert.equal(JSON.parse(models.result.content[0].text).models[0].model,approved.model);
     const denied=await call('tools/call',{name:'delegate',arguments:{...args,model:'not-authorized'}});
     assert.equal(denied.result.isError,true);assert.equal(f.activations.length,0);
-    const delegated=call('tools/call',{name:'delegate',arguments:args});
+    const invalid = await call('tools/call',{name:'delegate',arguments:{...args,subagent_type:'invalid'}});
+    assert.equal(invalid.result.isError,true);assert.equal(f.activations.length,0);
+    const delegated=call('tools/call',{name:'delegate',arguments:{...args,subagent_type:'explore'}});
     for(let i=0;i<100&&f.published.length===0;i++)await Promise.resolve();
     assert.equal(f.published[0]?.status,'running');
     f.result.resolve({output:[{type:'text',text:'wire success'}],stopReason:'completed'});
     const reply=await delegated;
+    assert.equal(JSON.parse(reply.result.content[0].text).subagent_type,'explore');
     assert.equal(JSON.parse(reply.result.content[0].text).answer,'wire success');
     assert.equal(JSON.parse(reply.result.content[0].text).modelVerified,true);
     await bridge.server.instance.close();
@@ -192,4 +195,118 @@ test('cleanup failure does not leave a successful teammate status', async () => 
   await assert.rejects(pending, /activation cleanup failed/)
   assert.equal(f.published.at(-1).status, 'failed')
   assert.equal(JSON.stringify(f.published).includes('private teardown diagnostic'), false)
+})
+
+test('soft preferences follow available, authorized routes and the live setting', async () => {
+  const f = fixture()
+  const routes = [
+    approved,
+    { provider: 'deepseek-account', model: 'deepseek-flash' },
+    { provider: 'openai-codex', model: 'gpt-6.2-sol' },
+    { provider: 'claude', model: 'sonnet' },
+    { provider: 'claude', model: 'haiku' },
+    { provider: 'other', model: 'gpt-6.2-sol' },
+  ]
+  let enabled = true
+  const kernel = createBridgeKernel({ ...f.deps, usePriority: () => enabled })
+  f.setSelection({ enabled: true, allowedModels: routes })
+  const list = await kernel.listModels()
+  assert.deepEqual(list.models.map(({ provider, model }) => ({ provider, model })), routes)
+  assert.deepEqual(list.models.map(model => model.preferredFor),
+    [['explore', 'implement'], ['explore', 'implement'], ['architect'], ['review'], ['complex-implement'], undefined])
+  enabled = false
+  assert.ok((await kernel.listModels()).models.every(route => !route.preferredFor))
+  enabled = true
+  f.setResolveModel(async () => { throw new Error('unavailable') })
+  assert.ok((await kernel.listModels()).models.every(route => !route.available && !route.preferredFor))
+  f.setSelection({ enabled: false, allowedModels: routes })
+  f.setResolveModel(async () => ({ name: 'available' }))
+  assert.ok((await kernel.listModels()).models.every(route => !route.preferredFor))
+})
+
+test('explicit route wins over role, with typed Fleet identity and both Host contracts in one call', async () => {
+  const f = fixture()
+  const p = f.kernel.delegate({ ...args, subagent_type: 'review' })
+  await started(f, p)
+  const [{ spec }] = f.activations
+  assert.equal(spec.parent, f.deps.parent)
+  assert.equal(spec.agentPreset, 'standard')
+  assert.deepEqual(spec.agentOptions, approved)
+  assert.equal(spec.maxDepth, 1)
+  assert.equal(spec.prompt, spec.request.prompt)
+  assert.equal(spec.agentOptions, spec.request.agentOptions)
+  assert.match(spec.name, /^review-[a-f0-9]{8}$/)
+  assert.equal(spec.label, '[DSH · review] Check repository')
+  f.result.resolve({ output: [], stopReason: 'completed' })
+  assert.equal((await p).subagent_type, 'review')
+  assert.equal(f.activations.length, 1)
+  assert.deepEqual(normalizeTasksEvent(f.published).tasks.map(task => task.subagentType), ['review', 'review'])
+})
+
+for (const [provider, model, expected] of [
+  ['deepseek-official', 'deepseek-flash', 'max'],
+  ['deepseek-account', 'deepseek-flash', 'max'],
+  ['claude', 'sonnet', 'high'],
+  ['claude', 'haiku', 'high'],
+  ['openai-codex', 'gpt-6.2-sol', 'high'],
+]) {
+  test(`${provider}/${model} lists and applies ${expected} to child requests only`, async () => {
+    const f = fixture()
+    const route = { provider, model }
+    const reasoning = { efforts: [{ id: 'low' }, { id: 'high' }, { id: 'max' }], defaultEffort: 'low' }
+    f.setSelection({ enabled: true, allowedModels: [route] })
+    f.setResolveModel(async () => ({ name: model, reasoning }))
+    const kernel = createBridgeKernel({ ...f.deps, usePriority: () => false })
+    const [listed] = (await kernel.listModels()).models
+    assert.deepEqual(listed.reasoning, { ...reasoning, defaultEffort: expected })
+    assert.equal(reasoning.defaultEffort, 'low')
+    const p = kernel.delegate({ ...args, ...route })
+    await started(f, p)
+    assert.equal(f.activations[0].spec.agentOptions.reasoningEffort, expected)
+    assert.equal(f.published[0].requestedReasoningEffort, expected)
+    f.result.resolve({ output: [], stopReason: 'completed' })
+    const reply = await p
+    assert.equal(reply.requestedReasoningEffort, expected)
+    assert.equal(reply.actualReasoningEffort, expected)
+  })
+}
+
+test('explicit effort takes precedence and an observed difference is visible', async () => {
+  const f = fixture({ actual: { ...approved, reasoningEffort: 'high' } })
+  f.setResolveModel(async () => ({ name: 'Flash', reasoning: { efforts: [{ id: 'max' }, { id: 'low' }] } }))
+  const p = f.kernel.delegate({ ...args, reasoning_effort: 'low' })
+  await started(f, p)
+  assert.equal(f.activations[0].spec.agentOptions.reasoningEffort, 'low')
+  f.result.resolve({ output: [], stopReason: 'completed' })
+  const reply = await p
+  assert.equal(reply.requestedReasoningEffort, 'low')
+  assert.equal(reply.actualReasoningEffort, 'high')
+})
+
+test('an unsupported default leaves adapter metadata and activation options intact', async () => {
+  const f = fixture()
+  const reasoning = { efforts: [{ id: 'off' }], defaultEffort: 'off' }
+  f.setResolveModel(async () => ({ name: 'Flash', reasoning }))
+  assert.deepEqual((await f.kernel.listModels()).models[0].reasoning, reasoning)
+  const p = f.kernel.delegate(args)
+  await started(f, p)
+  assert.equal('reasoningEffort' in f.activations[0].spec.agentOptions, false)
+  f.result.resolve({ output: [], stopReason: 'completed' })
+  assert.equal((await p).actualReasoningEffort, null)
+})
+
+test('Haiku complex implementation keeps high effort and a Host-compatible Fleet name', async () => {
+  const f = fixture()
+  const route = { provider: 'claude', model: 'haiku' }
+  f.setSelection({ enabled: true, allowedModels: [route] })
+  const [listed] = (await f.kernel.listModels()).models
+  assert.deepEqual(listed.preferredFor, ['complex-implement'])
+  const p = f.kernel.delegate({ ...args, ...route, subagent_type: listed.preferredFor[0] })
+  await started(f, p)
+  const { spec } = f.activations[0]
+  assert.match(spec.name, /^complex-implement-[a-f0-9]{8}$/)
+  assert.ok(spec.name.length <= 32)
+  assert.deepEqual(spec.agentOptions, { ...route, reasoningEffort: 'high' })
+  f.result.resolve({ output: [], stopReason: 'completed' })
+  assert.equal((await p).subagent_type, 'complex-implement')
 })

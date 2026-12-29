@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readDefaultPermissionMode, readGlobalSettings, readPermissionSelector, readRenderMode, readSupervisorLimitOverrides, updateGlobalSettings } from '../src/global-settings.ts'
+import { readDefaultPermissionMode, readGlobalSettings, readPermissionSelector, readRenderMode, readSubagentPriority, readSupervisorLimitOverrides, updateGlobalSettings } from '../src/global-settings.ts'
 import { isGlobalSettingsView } from '../src/client/ClaudeCodeSettings.tsx'
 
 const roots: string[] = []
@@ -23,6 +23,17 @@ async function fixture() {
 }
 
 describe('Claude Code global settings registry', () => {
+  it('defaults to task preferences and allows disabling them in plugin settings', async () => {
+    const paths = await fixture()
+    expect(await readSubagentPriority({ paths })).toBe(true)
+    const view = await updateGlobalSettings({ subagentPriority: 'off' }, { paths })
+    expect(view.settings.find(row => row.key === 'subagentPriority')).toMatchObject({ value: 'off', effect: 'immediate' })
+    expect(await readSubagentPriority({ paths })).toBe(false)
+    await expect(updateGlobalSettings({ subagentPriority: 'force' }, { paths })).rejects.toThrow('Invalid value')
+    await updateGlobalSettings({ subagentPriority: 'task' }, { paths })
+    expect(await readSubagentPriority({ paths })).toBe(true)
+  })
+
   it('returns built-in and bounded custom output-style names without prompt bodies', async () => {
     const paths = await fixture()
     await mkdir(paths.outputStylesDir, { recursive: true })

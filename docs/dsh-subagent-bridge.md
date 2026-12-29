@@ -25,6 +25,50 @@ without those APIs retains ordinary Claude behavior. The development type graph
 remains pinned to DSH 0.1.7-rc.2; the local prototype's live validation used DSH
 0.2.1-rc.2 and Claude Agent SDK 0.3.247.
 
+## Task preferences and roles
+
+**Claude Code → Subagent model preferences** defaults to **Recommend by task**.
+The next `list_models` lookup reflects changes made in Settings. It adds
+`preferredFor` only for matching, resolvable routes on the DSH allowlist.
+
+| Task type | Suggested provider and model |
+| --- | --- |
+| `explore` (search and reading), `implement` (routine coding and tests) | `deepseek-official/deepseek-flash` or `deepseek-account/deepseek-flash` in configured order |
+| `complex-implement` (complex features, multi-module changes and refactoring) | `claude/haiku` |
+| `architect` (complex reasoning, design, debugging) | `openai-codex/gpt-6.2-sol` |
+| `review` (code review) | `claude/sonnet` |
+| `general` (other work or an omitted role) | No preference |
+
+Claude receives guidance to honor explicit user choices and use judgment for
+other tasks. **No recommendations** removes these hints from discovery.
+The optional `subagent_type` describes the assignment. It selects no tools or
+permissions. Dispatch always uses the authorized pair from the tool call.
+
+## Reasoning effort
+
+The bridge uses `max` for both DeepSeek providers, `high` for Claude, and
+`high` for GPT models on OpenAI Codex. These defaults apply independently of model
+recommendations, only when the selected route advertises the level. Otherwise
+the adapter retains its usual behavior. The parent session is unaffected.
+
+`list_models` shows the effective `reasoning.defaultEffort` and the full list of
+supported efforts. Omit `reasoning_effort` to use this default, or specify a
+supported level for an individual task. The tool result distinguishes the
+requested effort from the effort observed in the child request header.
+
+## Context and Fleet
+
+Claude sessions retain the Host's conversation tabs and overflow menu. Enable
+the Context tab and Fleet tab in `dsh-context` preferences. Trajectory follows
+the Host's developer-tools setting. Context Insights uses Host-visible usage
+and session events. Internal Claude Code prompts and internal tool activity
+outside that log are not included in its breakdown.
+
+On DSH 0.2.2 the Host catalogs each new local child with a role-prefixed name
+and task label. Native Claude agents run inside the CLI and appear only in the
+Claude team UI, where SDK type names are preserved. Older DSH tasks without
+a recorded role keep their DSH label.
+
 ## Behavior and ownership
 
 Only the exact routes selected in DSH can be requested. The bridge checks the
@@ -73,6 +117,12 @@ Regression coverage includes a real SDK in-process MCP transport with simulated
 DSH activations, whitelist revocation, cancellation and cleanup, the Host's
 capacity refusal, optional older-Host behavior, sidecar round trips, supervisor
 wiring, and rendering observed versus unverified models.
+
+For 0.1.71, the bridge tests cover the five configured routes, including
+Haiku’s `complex-implement` role and the effort sent to each simulated child.
+Client tests cover role labels, the delegation card, and the CSS that leaves
+the Host’s conversation tabs visible. These checks use simulated model
+responses and do not measure live provider behavior.
 
 The preceding local bundled-JavaScript prototype completed three minimal live
 routes on 2026-10-28: DeepSeek Flash returned 56 for 7×8; Codex returned 63 for

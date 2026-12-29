@@ -5,7 +5,7 @@ import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ClaudeTaskInfo, ClaudeTaskStatus } from '../events.ts'
 import type { ClaudeClientProjection } from './projection.ts'
 import type { ClaudeCodeSettingsKey } from './locales.ts'
-import { LEAD_NAME, deriveTeam, memberStatusKey, memberModelLabel, taskStatusKey, type ClaudeTeamTaskStatus } from './team.ts'
+import { LEAD_NAME, deriveTeam, memberStatusKey, memberTypeLabel, memberModelLabel, taskStatusKey, type ClaudeTeamTaskStatus } from './team.ts'
 
 export interface ClaudeTeamHeaderActionInjected {
   t: (key: ClaudeCodeSettingsKey, params?: Record<string, unknown>) => string
@@ -53,7 +53,7 @@ const TEAM_CSS = [
   '.dsh-claude-team-member-name{align-items:center;gap:5px;min-width:0;display:inline-flex}',
   '.dsh-claude-team-member-name-text,.dsh-claude-team-member-text small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}',
   '.dsh-claude-team-member-text small,.dsh-claude-team-meta{color:var(--dsw-alias-label-tertiary);font-size:11px}',
-  '.dsh-claude-team-tag{flex:0 999 auto;min-width:0;padding:0 4px;border-radius:4px;font-size:10px;line-height:15px;display:inline-block;overflow:hidden;text-overflow:ellipsis;',
+  '.dsh-claude-team-tag{flex:none;max-width:65%;white-space:nowrap;min-width:0;padding:0 4px;border-radius:4px;font-size:10px;line-height:15px;display:inline-block;overflow:hidden;text-overflow:ellipsis;',
     'background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);color:var(--dsw-alias-state-business-primary)}',
   '.dsh-claude-team-tasks{flex-direction:column;gap:7px;display:flex}',
   '.dsh-claude-team-empty{color:var(--dsw-alias-label-tertiary);margin:16px 0 0 4px;font-size:12px}',
@@ -163,8 +163,8 @@ export function ClaudeTeamHeaderAction({ t, sessionId, openTeammate, useClaudePr
                     key={member.taskId}
                     type="button"
                     className="dsh-claude-team-member"
-                    aria-label={t('teammateOpen', { name: member.name })}
-                    title={member.description}
+                    aria-label={`${t('teammateOpen', { name: member.name })} · ${memberTypeLabel(member, t)}`}
+                    title={`${memberTypeLabel(member, t)} · ${memberModelLabel(member, t)}\n${member.description}`}
                     onClick={() => {
                       setOpen(false)
                       openTeammate(member.taskId)
@@ -172,7 +172,10 @@ export function ClaudeTeamHeaderAction({ t, sessionId, openTeammate, useClaudePr
                   >
                     <span className="dsh-claude-team-member-dot"><StateDot state={memberDot(member.status)} /></span>
                     <span className="dsh-claude-team-member-text">
-                      <span className="dsh-claude-team-member-name"><span className="dsh-claude-team-member-name-text">{member.name}</span></span>
+                      <span className="dsh-claude-team-member-name">
+                        <span className="dsh-claude-team-tag">{memberTypeLabel(member, t)}</span>
+                        <span className="dsh-claude-team-member-name-text">{member.name}</span>
+                      </span>
                       <small>{t(memberStatusKey(member.status))} · {memberModelLabel(member, t)}{member.lastToolName === undefined ? '' : ` · ${member.lastToolName}`}</small>
                     </span>
                   </button>

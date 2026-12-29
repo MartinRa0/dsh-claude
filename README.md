@@ -6,6 +6,24 @@ including provider/model labels in the team UI. See the
 
 ## Changelog
 
+### 0.1.71 (2026-12-29)
+
+- **Complex implementation.** Claude now recommends Haiku for `complex-implement` tasks such as implementing a feature across several modules or refactoring an existing subsystem. DeepSeek Flash remains the preference for routine coding and tests. GPT-6.2-Sol remains the preference for architecture and debugging.
+- **Role labels.** The new role appears in model discovery, delegation cards, the team roster, teammate details and Fleet. The [bridge guide](docs/dsh-subagent-bridge.md#task-preferences-and-roles) lists all roles and their preferred models.
+
+### 0.1.70 (2026-12-29)
+
+- **Reasoning defaults.** DSH subagents use `max` for DeepSeek Flash on both the official API and account routes, and `high` for Claude and GPT on their respective adapters. The main conversation keeps its own effort setting.
+- **Per-task overrides.** `list_models` reports the same default that `delegate` applies. An explicit supported `reasoning_effort` takes precedence. If a model lacks the preferred level, the bridge leaves its adapter default in place.
+- **Execution details.** Delegation results now report the requested reasoning effort separately from the effort observed in the child session.
+
+### 0.1.69 (2026-12-29)
+
+- **Task-based model recommendations.** Claude can choose among authorized DSH models by task. Recommendations favor DeepSeek Flash for exploration and routine coding, GPT-6.2-Sol for architecture, and Sonnet for review. An explicit model choice takes priority. To disable recommendations, open **Claude Code → Subagent model preferences** and select **No recommendations**.
+- **Context and Fleet.** Claude sessions now show DSH’s conversation tabs and overflow menu. Enable Context and Fleet in `dsh-context` settings. Trajectory follows DSH’s developer tools setting.
+- **Subagent types.** Delegation cards and team views now show each agent’s task type alongside its model. Native Claude agents retain their SDK role names.
+- **DSH 0.2.2 compatibility.** Fixed child startup on hosts that expect top-level activation fields. The bridge sends one request compatible with both supported layouts. New DSH children appear in Fleet with role-prefixed names and task labels.
+
 ### 0.1.68 (2026-12-16)
 
 - **LAN access.** Claude routes now use DSH Web's session and origin checks. Authenticated devices can open the live transcript, settings, usage and repository panels through the same DSH address.

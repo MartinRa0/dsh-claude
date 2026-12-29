@@ -363,7 +363,7 @@ export function ClaudeTranscriptToolItem({ tool, t, onBackground }: { tool: Clau
   return (
     <details className="dsh-claude-tool-item">
       <summary className="dsh-claude-tool-summary-row">
-        <span className="dsh-claude-tool-label">{tool.toolName}</span>
+        <span className="dsh-claude-tool-label">{tool.toolName === 'mcp__dsh_subagents__delegate' ? 'DSH' : tool.toolName}</span>
         <span className="dsh-claude-tool-description">{tool.description}</span>
         {onBackground === undefined || !canBackground(tool) ? null : (
           <button

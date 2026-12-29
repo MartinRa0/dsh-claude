@@ -280,6 +280,30 @@ const PERMISSION_MODE: SelectSettingDescriptor = {
   },
 }
 
+const SUBAGENT_PRIORITY: SelectSettingDescriptor = {
+  key: 'subagentPriority',
+  kind: 'select',
+  document: 'plugin',
+  effect: 'immediate',
+  async options() {
+    return ['task', 'off'].map(value => ({ value, label: value, source: 'built-in' as const }))
+  },
+  read(document) {
+    return document.subagentPriority === 'off' ? 'off' : 'task'
+  },
+  apply(document, value) {
+    if (value === 'task') delete document.subagentPriority
+    else if (value === 'off') document.subagentPriority = value
+    else throw new Error('Invalid value for global setting subagentPriority')
+  },
+}
+
+/** Each list_models call consults the live preference, including on resumed queries. */
+export async function readSubagentPriority(deps: GlobalSettingsDependencies = {}): Promise<boolean> {
+  const document = await readDocument(pathsFor(deps).pluginSettingsFile).catch(() => ({}))
+  return SUBAGENT_PRIORITY.read(document, []) === 'task'
+}
+
 /** Which renderer draws Claude's visible output. Plugin settings, not Claude's:
  *  the CLI has no opinion about how DSH paints a turn. The option labels stay
  *  machine-readable ids; the Client translates the two known values. */
@@ -360,7 +384,7 @@ function integerSetting(
 const MAX_PROCESSES = integerSetting('maxProcesses', 1, MAX_PROCESSES_LIMIT, limits => limits.maxProcesses, 'immediate')
 const IDLE_TIMEOUT_MINUTES = integerSetting('idleTimeoutMinutes', 1, MAX_IDLE_TIMEOUT_MINUTES, limits => Math.max(1, Math.round(limits.idleTimeoutMs / 60_000)))
 
-const DESCRIPTORS: readonly SettingDescriptor[] = [OUTPUT_STYLE, PERMISSION_SELECTOR, PERMISSION_MODE, RENDERER, PROSE, WORKTREE_BRANCH_PREFIX, MAX_PROCESSES, IDLE_TIMEOUT_MINUTES]
+const DESCRIPTORS: readonly SettingDescriptor[] = [OUTPUT_STYLE, PERMISSION_SELECTOR, PERMISSION_MODE, SUBAGENT_PRIORITY, RENDERER, PROSE, WORKTREE_BRANCH_PREFIX, MAX_PROCESSES, IDLE_TIMEOUT_MINUTES]
 const DESCRIPTOR_BY_KEY = new Map(DESCRIPTORS.map(descriptor => [descriptor.key, descriptor]))
 let pendingWrite: Promise<unknown> = Promise.resolve()
 

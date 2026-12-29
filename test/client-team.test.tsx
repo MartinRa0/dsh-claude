@@ -186,6 +186,27 @@ describe('teammate model labels', () => {
       taskId={task.taskId} useClaudeProjection={hook(true, [task], [])} />)
   }
 
+  it('shows native SDK roles, DSH task types, and the legacy bridge source', () => {
+    expect(renderModel({ subagentType: 'Explore' })).toContain('Subagent type: Claude · Explore')
+    expect(renderModel({ bridge: true, subagentType: 'complex-implement' })).toContain('Subagent type: DSH · Complex implementation')
+    expect(renderModel({ bridge: true, subagentType: 'architect' })).toContain('Subagent type: DSH · Architect')
+    expect(renderModel({ bridge: true, subagentType: 'DSH' })).toContain('Subagent type: DSH</span>')
+    const legacy = deriveTeam([], [{ taskId: 'legacy', status: 'completed', description: 'Lookup', subagentType: 'Explore' }])
+    expect(legacy.members[0]?.subagentType).toBe('Explore')
+    const events = [call('spawn-1', 'Agent', { subagent_type: 'Plan' })]
+    expect(deriveTeam(events, teammates).members[0]?.subagentType).toBe('Plan')
+  })
+
+  it('keeps role and requested model on the collapsed delegation card after completion', () => {
+    const items = transcriptItemsForStep([
+      call('mcp1', 'mcp__dsh_subagents__delegate', {
+        subagent_type: 'architect', model: 'gpt-6.2-sol', description: 'Plan migration',
+      }),
+      result('mcp1', 'done'),
+    ], 1, 1)
+    expect(items[0]).toMatchObject({ kind: 'tools', tools: [{ description: 'architect · gpt-6.2-sol · Plan migration' }] })
+  })
+
   it('renders the observed Host route and effort instead of the requested alias', () => {
     const markup = renderModel({ actualProvider: 'openai-codex', actualModel: 'example-model',
       actualReasoningEffort: 'high', requestedProvider: 'other', requestedModel: 'requested-alias', bridge: true })
