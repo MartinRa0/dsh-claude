@@ -6,6 +6,11 @@ including provider/model labels in the team UI. See the
 
 ## Changelog
 
+### 0.1.72 (2026-12-29)
+
+- **Task preferences.** Haiku handles exploration and general tasks by default. Both DeepSeek Flash routes remain preferred for routine coding and tests. Sonnet is preferred for complex implementation, and GPT-6.2-Sol for architecture and independent review. Explicit choices and reasoning defaults are unchanged.
+- **Resumed sessions.** `list_models` now returns the task types accepted by `delegate`, so Claude can check the current roles after a session resumes.
+
 ### 0.1.71 (2026-12-29)
 
 - **Complex implementation.** Claude now recommends Haiku for `complex-implement` tasks such as implementing a feature across several modules or refactoring an existing subsystem. DeepSeek Flash remains the preference for routine coding and tests. GPT-6.2-Sol remains the preference for architecture and debugging.

@@ -126,7 +126,7 @@ export function createBridgeKernel({ ctx, parent, lifetimeSignal, activeContext,
         return { ...route, available: false, reason: 'Provider/model is currently unavailable.' }
       }
     }))
-    return { enabled: selection.enabled, models }
+    return { enabled: selection.enabled, subagentTypes: SUBAGENT_TYPES, models }
   }
   async function delegate(args: DelegateRequest, extra?: unknown) {
     authorized(args)
@@ -277,9 +277,9 @@ export function createDshSubagentBridge(deps: BridgeDependencies) {
     }
   }
   const server = createSdkMcpServer({
-    name: 'dsh_subagents', version: '1.0.0', instructions: BRIDGE_INSTRUCTIONS,
+    name: 'dsh_subagents', version: '1.1.0', instructions: BRIDGE_INSTRUCTIONS,
     tools: [
-      tool('list_models', 'List DSH-authorized subagent routes and reasoning efforts.', {}, () => respond(() => kernel.listModels())),
+      tool('list_models', 'List current delegate task types, authorized routes, model preferences and reasoning efforts.', {}, () => respond(() => kernel.listModels())),
       tool('delegate', 'Run a DSH subagent on an authorized route and return its final answer. Independent calls may run in parallel.', {
         provider: z.string().min(1), model: z.string().min(1),
         subagent_type: z.enum(SUBAGENT_TYPES).describe('Task role shown in Fleet. Does not grant tools or change permissions.').optional(),

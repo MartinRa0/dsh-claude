@@ -139,7 +139,12 @@ test('real SDK MCP transport advertises tools and enforces whitelist on wire cal
     transport.onmessage({jsonrpc:'2.0',method:'notifications/initialized'});
     const list=await call('tools/list',{});assert.deepEqual(list.result.tools.map(x=>x.name),['list_models','delegate']);
     const models=await call('tools/call',{name:'list_models',arguments:{}});
-    assert.equal(JSON.parse(models.result.content[0].text).models[0].model,approved.model);
+    const discovery = JSON.parse(models.result.content[0].text)
+    const delegateSchema = list.result.tools.find(tool => tool.name === 'delegate').inputSchema
+    assert.deepEqual(discovery.subagentTypes, delegateSchema.properties.subagent_type.enum)
+    assert.ok(discovery.subagentTypes.includes('complex-implement'))
+    assert.equal(discovery.models[0].model, approved.model)
+    assert.deepEqual(discovery.models[0].preferredFor, ['implement'])
     const denied=await call('tools/call',{name:'delegate',arguments:{...args,model:'not-authorized'}});
     assert.equal(denied.result.isError,true);assert.equal(f.activations.length,0);
     const invalid = await call('tools/call',{name:'delegate',arguments:{...args,subagent_type:'invalid'}});
@@ -213,7 +218,7 @@ test('soft preferences follow available, authorized routes and the live setting'
   const list = await kernel.listModels()
   assert.deepEqual(list.models.map(({ provider, model }) => ({ provider, model })), routes)
   assert.deepEqual(list.models.map(model => model.preferredFor),
-    [['explore', 'implement'], ['explore', 'implement'], ['architect'], ['review'], ['complex-implement'], undefined])
+    [['implement'], ['implement'], ['architect', 'review'], ['complex-implement'], ['explore', 'general'], undefined])
   enabled = false
   assert.ok((await kernel.listModels()).models.every(route => !route.preferredFor))
   enabled = true
@@ -222,6 +227,28 @@ test('soft preferences follow available, authorized routes and the live setting'
   f.setSelection({ enabled: false, allowedModels: routes })
   f.setResolveModel(async () => ({ name: 'available' }))
   assert.ok((await kernel.listModels()).models.every(route => !route.preferredFor))
+})
+
+test('the configured routes give each role one preferred model, including independent review', async () => {
+  const f = fixture()
+  const routes = [
+    approved,
+    { provider: 'claude', model: 'sonnet' },
+    { provider: 'claude', model: 'haiku' },
+    { provider: 'deepseek-account', model: 'deepseek-flash' },
+    { provider: 'openai-codex', model: 'gpt-6.2-sol' },
+  ]
+  f.setSelection({ enabled: true, allowedModels: routes })
+  const { models, subagentTypes } = await f.kernel.listModels()
+  const recommendations = Object.fromEntries(subagentTypes.map(role => [
+    role, [...new Set(models.filter(route => route.preferredFor?.includes(role)).map(route => route.model))],
+  ]))
+  assert.deepEqual(recommendations, {
+    explore: ['haiku'], general: ['haiku'], implement: ['deepseek-flash'],
+    'complex-implement': ['sonnet'], architect: ['gpt-6.2-sol'], review: ['gpt-6.2-sol'],
+  })
+  assert.deepEqual(models.filter(route => route.preferredFor?.includes('implement')).map(route => route.provider),
+    ['deepseek-official', 'deepseek-account'])
 })
 
 test('explicit route wins over role, with typed Fleet identity and both Host contracts in one call', async () => {
@@ -295,9 +322,9 @@ test('an unsupported default leaves adapter metadata and activation options inta
   assert.equal((await p).actualReasoningEffort, null)
 })
 
-test('Haiku complex implementation keeps high effort and a Host-compatible Fleet name', async () => {
+test('Sonnet complex implementation keeps high effort and a Host-compatible Fleet name', async () => {
   const f = fixture()
-  const route = { provider: 'claude', model: 'haiku' }
+  const route = { provider: 'claude', model: 'sonnet' }
   f.setSelection({ enabled: true, allowedModels: [route] })
   const [listed] = (await f.kernel.listModels()).models
   assert.deepEqual(listed.preferredFor, ['complex-implement'])

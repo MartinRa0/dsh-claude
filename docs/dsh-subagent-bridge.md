@@ -33,11 +33,15 @@ The next `list_models` lookup reflects changes made in Settings. It adds
 
 | Task type | Suggested provider and model |
 | --- | --- |
-| `explore` (search and reading), `implement` (routine coding and tests) | `deepseek-official/deepseek-flash` or `deepseek-account/deepseek-flash` in configured order |
-| `complex-implement` (complex features, multi-module changes and refactoring) | `claude/haiku` |
-| `architect` (complex reasoning, design, debugging) | `openai-codex/gpt-6.2-sol` |
-| `review` (code review) | `claude/sonnet` |
-| `general` (other work or an omitted role) | No preference |
+| `explore` (search and reading), `general` (summaries and small tasks) | `claude/haiku` |
+| `implement` (routine coding and tests) | `deepseek-official/deepseek-flash` or `deepseek-account/deepseek-flash` in configured order |
+| `complex-implement` (complex features, multi-module changes and refactoring) | `claude/sonnet` |
+| `architect` (complex reasoning, design, debugging), `review` (independent code review) | `openai-codex/gpt-6.2-sol` |
+
+The bridge returns the current `subagentTypes` in `list_models` so resumed
+sessions can check the roles against the current `delegate` schema. When a
+review is requested, Claude should prefer a different model from the author.
+This guidance does not start a review automatically.
 
 Claude receives guidance to honor explicit user choices and use judgment for
 other tasks. **No recommendations** removes these hints from discovery.
@@ -118,8 +122,8 @@ DSH activations, whitelist revocation, cancellation and cleanup, the Host's
 capacity refusal, optional older-Host behavior, sidecar round trips, supervisor
 wiring, and rendering observed versus unverified models.
 
-For 0.1.71, the bridge tests cover the five configured routes, including
-Haiku’s `complex-implement` role and the effort sent to each simulated child.
+For 0.1.72, the bridge tests cover the five configured routes, the six task
+roles, the MCP schema and the effort sent to each simulated child.
 Client tests cover role labels, the delegation card, and the CSS that leaves
 the Host’s conversation tabs visible. These checks use simulated model
 responses and do not measure live provider behavior.
