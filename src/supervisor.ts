@@ -1733,10 +1733,12 @@ export class ClaudeSupervisor {
     const live = new Set(tasks.map(task => task.taskId))
     let changed = false
     for (const task of tasks) {
-      if (task.ambient !== true) {
-        this.#hostJobs?.started(entry.sessionId, task.taskId, hostJobKind(task.taskType), task.description, () => entry.query.stopTask(task.taskId))
-      }
       const existing = entry.tasks.get(task.taskId)
+      // A sparse task_updated may arrive before the first typed snapshot.
+      const taskType = task.taskType ?? existing?.taskType
+      if (task.ambient !== true) {
+        this.#hostJobs?.started(entry.sessionId, task.taskId, hostJobKind(taskType), task.description, () => entry.query.stopTask(task.taskId))
+      }
       if (existing === undefined) {
         entry.tasks.set(task.taskId, {
           taskId: task.taskId,
@@ -1747,8 +1749,14 @@ export class ClaudeSupervisor {
           backgrounded: true,
         })
         changed = true
-      } else if (existing.backgrounded !== true || existing.status !== 'running') {
-        entry.tasks.set(task.taskId, { ...existing, status: 'running', backgrounded: true })
+      } else if (existing.backgrounded !== true || existing.status !== 'running' || existing.taskType !== taskType) {
+        entry.tasks.set(task.taskId, {
+          ...existing,
+          description: existing.taskType === undefined ? task.description : existing.description,
+          ...(taskType === undefined ? {} : { taskType }),
+          status: 'running',
+          backgrounded: true,
+        })
         changed = true
       }
     }

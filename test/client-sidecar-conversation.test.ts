@@ -1,3 +1,4 @@
+import { zh, en } from '../src/client/locales.ts'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -674,6 +675,35 @@ describe('Claude sidecar conversation projection', () => {
       expect.objectContaining({ kind: 'activity', row: expect.objectContaining({ activity: expect.objectContaining({ taskId: 'background' }) }) }),
       expect.objectContaining({ kind: 'activity', row: expect.objectContaining({ activity: expect.objectContaining({ taskId: 'agent' }) }) }),
     ]))
+  })
+
+  it('labels sparse task updates by snapshot type, including historical subagent titles', () => {
+    const render = (task: Partial<ClaudeTaskInfo>, title = 'Claude subagent update', locale: typeof zh | typeof en = zh) =>
+      renderToStaticMarkup(createElement(ClaudeActivityNode, {
+        node: { data: { turn: 2, step: 1 } },
+        t: (key: keyof typeof zh) => locale[key],
+        useClaudeProjection: (selector: (projection: unknown) => unknown) => selector({
+          activities: [{
+            turn: 2, step: 1, ordinal: 1, kind: 'subagent', phase: 'updated', taskId: 't1', title,
+            detail: JSON.stringify({ subtype: 'task_updated', task_id: 't1', patch: { is_backgrounded: true } }),
+          }],
+          tasks: { tasks: [{ taskId: 't1', description: 'test', status: 'running', backgrounded: true, ...task }] },
+        }),
+      } as never))
+
+    const bash = render({ taskType: 'local_bash' })
+    expect(bash).toContain('后台 Bash 任务')
+    expect(bash).toContain('运行中')
+    expect(bash).not.toContain('subagent')
+    expect(render({ taskType: 'local_bash', status: 'completed' }, 'Claude task update', en)).toContain('Background Bash task')
+    expect(render({ taskType: 'local_bash', status: 'failed' })).toContain('失败')
+    expect(render({ taskType: 'local_bash', backgrounded: false })).toBe('')
+    expect(render({ taskType: 'local_agent' })).toContain('子代理')
+    expect(render({ taskType: 'in_process_teammate', backgrounded: false })).toContain('子代理')
+    expect(render({ subagentType: 'Explore' }, 'Inspect files')).toContain('子代理 · Inspect files')
+    expect(render({ bridge: true })).toContain('子代理')
+    expect(render({ taskType: 'local_workflow' })).toContain('后台任务')
+    expect(render({})).toContain('后台任务')
   })
 
   it('hides uncorrelated lifecycle noise while keeping classified background work', () => {

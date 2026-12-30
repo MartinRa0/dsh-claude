@@ -1,9 +1,9 @@
 import type { ChatConversationViewNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { TurnTailOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { ClaudeActivityEvent, ClaudeActivityPhase, ClaudeTaskInfo, ClaudeTaskStatus, ClaudeUsage } from '../events.ts'
+import type { ClaudeActivityEvent, ClaudeActivityPhase, ClaudeTaskInfo, ClaudeUsage } from '../events.ts'
 import { API_RETRY_TITLE, CLAUDE_CODE_PROVIDER, TASK_TOOL_NAMES } from '../constants.ts'
-import { isProjectedTaskActivity } from './task-projection.ts'
+import { isProjectedTaskActivity, taskLabel } from './task-projection.ts'
 
 export interface ClaudeSubcall {
   toolUseId: string
@@ -14,6 +14,7 @@ export interface ClaudeSubcall {
 }
 
 export interface ClaudeActivityChatData {
+  taskLabel?: ReturnType<typeof taskLabel>
   activity: ClaudeActivityEvent
   running: boolean
   subcalls: readonly ClaudeSubcall[]
@@ -159,17 +160,21 @@ function foldKey(
 /** The task snapshot is authoritative over the lifecycle stream: a row whose
  *  task already settled must not keep pulsing just because the last ping it
  *  received said 'updated'. */
-function settled(
+function applyTaskSnapshot(
   row: ClaudeActivityChatData,
-  taskStatus: ReadonlyMap<string, ClaudeTaskStatus>,
+  tasks: ReadonlyMap<string, ClaudeTaskInfo>,
 ): ClaudeActivityChatData {
-  const taskId = row.activity.taskId
-  const status = taskId === undefined ? undefined : taskStatus.get(taskId)
-  if (status === undefined || status === 'running') return row
+  const { taskId, kind, parentToolUseId } = row.activity
+  if (kind !== 'subagent' || parentToolUseId !== undefined || taskId === undefined) return row
+  const task = tasks.get(taskId)
+  if (task === undefined) return row
+  const { status } = task
+  const labelled = { ...row, taskLabel: taskLabel(task) }
+  if (status === 'running') return labelled
   const failed = status === 'failed' || status === 'stopped' || status === 'killed'
   const settledTitle = row.activity.title?.replace(/^Running\s+/u, '')
   return {
-    ...row,
+    ...labelled,
     running: false,
     activity: {
       ...row.activity,
@@ -185,7 +190,7 @@ function settled(
  *  other transcript items can look one up instead of re-folding per activity. */
 function foldedRows(
   activities: readonly ClaudeActivityEvent[],
-  tasks: readonly ClaudeTaskInfo[],
+  tasks: ReadonlyMap<string, ClaudeTaskInfo>,
 ): ReadonlyMap<string, ClaudeActivityChatData> {
   const rows = new Map<string, ClaudeActivityChatData>()
   for (const value of activities) {
@@ -217,8 +222,7 @@ function foldedRows(
       subcalls: previous.subcalls,
     })
   }
-  const taskStatus = new Map(tasks.map(task => [task.taskId, task.status]))
-  return new Map([...rows].map(([id, row]) => [id, settled(row, taskStatus)]))
+  return new Map([...rows].map(([id, row]) => [id, applyTaskSnapshot(row, tasks)]))
 }
 
 function inputRecord(detail: string | undefined): Record<string, unknown> | undefined {
@@ -554,18 +558,19 @@ export function transcriptItemsForStep(
   // text block, thinking as a reasoning block. Tool records under the native
   // renderer are unstamped and drawn here; older native steps stamped their
   // tools too, because the Host drew them from mirrored `tool/call` events.
+  const tasksById = new Map(tasks.map(task => [task.taskId, task]))
   const ordered = activities
     .filter(activity => activity.turn === turn
       && activity.step === step
       && activity.renderer !== 'native'
-      && isProjectedTaskActivity(activity, tasks))
+      && isProjectedTaskActivity(activity, tasksById))
     .slice()
     .sort((left, right) => left.ordinal - right.ordinal)
   const answered = answeredQuestions(activities.filter(activity => activity.turn === turn && activity.step === step))
   // Fold the whole step at once. Folding per activity would give every task
   // progress ping its own private row, so a single subagent would paint one
   // permanently-running line per tool it happened to use.
-  const rows = foldedRows(ordered, tasks)
+  const rows = foldedRows(ordered, tasksById)
   const placed = new Set<string>()
   const items: ClaudeTranscriptItem[] = []
   let group: {

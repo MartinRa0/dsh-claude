@@ -12,9 +12,8 @@
 import { taskModelInfo, type ClaudeActivityEvent, type ClaudeTaskInfo, type ClaudeTaskModelInfo, type ClaudeTaskStatus, type ClaudeTaskUsage } from '../events.ts'
 import type { ClaudeCodeSettingsKey } from './locales.ts'
 import { createdTaskId } from '../todo-bridge.ts'
+import { isSubagentTask } from './task-projection.ts'
 
-export const TEAMMATE_TASK_TYPE = 'in_process_teammate'
-export const SUBAGENT_TASK_TYPE = 'local_agent'
 export const LEAD_NAME = 'lead'
 
 export interface ClaudeTeamMember extends ClaudeTaskModelInfo {
@@ -96,8 +95,7 @@ export function deriveTeam(activities: readonly ClaudeActivityEvent[], tasks: re
       if (input !== undefined) spawnInputs.set(activity.toolUseId, input)
     }
   }
-  const teammates = tasks.filter(task => task.taskType === TEAMMATE_TASK_TYPE || task.taskType === SUBAGENT_TASK_TYPE
-    || (task.taskType === undefined && (task.bridge || text(task.subagentType) !== undefined)))
+  const teammates = tasks.filter(isSubagentTask)
   if (teammates.length === 0 && !ordered.some(activity => activity.toolName === 'TaskCreate' || activity.toolName === 'SendMessage')) {
     return EMPTY_TEAM
   }
@@ -109,7 +107,7 @@ export function deriveTeam(activities: readonly ClaudeActivityEvent[], tasks: re
       name: text(spawn?.name) ?? task.description,
       role: 'teammate',
       subagentType: text(task.subagentType) ?? text(spawn?.subagent_type)
-        ?? (task.bridge ? 'DSH' : task.taskType ?? SUBAGENT_TASK_TYPE),
+        ?? (task.bridge ? 'DSH' : task.taskType ?? 'local_agent'),
       ...taskModelInfo(task),
       ...(task.actualModel === undefined && typeof spawn?.model === 'string' ? { requestedModel: spawn.model } : {}),
       status: task.status,

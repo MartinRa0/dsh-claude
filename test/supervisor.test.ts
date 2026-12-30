@@ -1034,13 +1034,20 @@ describe('Claude supervisor', () => {
     await runtime.dispose()
   })
 
-  it('folds the background tasks level signal into the board', async () => {
+  it.each([false, true])('folds the background tasks level signal into the board (early update: %s)', async earlyUpdate => {
     const transport = factory()
     const owner = fakeAgent()
     const runtime = supervisor(transport.create)
     const output = await runtime.runTurn({ agent: owner.agent, prompt: 'hello' })
     const query = transport.queries[0]!
     query.push(init())
+    if (earlyUpdate) query.push({
+      type: 'system',
+      subtype: 'task_updated',
+      task_id: 'bg-1',
+      patch: { is_backgrounded: true },
+      session_id: 'claude-session-1',
+    } as SDKMessage)
     query.push({
       type: 'system',
       subtype: 'background_tasks_changed',
@@ -1049,7 +1056,7 @@ describe('Claude supervisor', () => {
     } as SDKMessage)
     await vi.waitFor(async () => {
       await expect(projection(runtime)).resolves.toMatchObject({
-        tasks: { tasks: [{ taskId: 'bg-1', description: 'watch logs', status: 'running', originTurn: 1, backgrounded: true }] },
+        tasks: { tasks: [{ taskId: 'bg-1', taskType: 'local_bash', description: 'watch logs', status: 'running', originTurn: 1, backgrounded: true }] },
       })
     })
     query.push(result())

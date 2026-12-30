@@ -110,7 +110,16 @@ function subcallGlyph(subcall: ClaudeSubcall): string {
   return '✓'
 }
 
-function title(activity: ClaudeActivityEvent): string {
+function title({ activity, taskLabel }: ClaudeActivityChatData, t: Translate): string {
+  if (activity.kind === 'thinking') return t('thinking')
+  if (activity.kind === 'steering') return t(activity.title === PLAN_FEEDBACK_TITLE ? 'planFeedbackMessage' : 'steeredMessage')
+  if (taskLabel !== undefined) {
+    // Older sidecars used a subagent fallback even for shell commands.
+    const name = activity.title
+    if (!name || name === activity.summary || name === activity.taskId
+      || /^Claude (?:subagent|task) (?:started|update|finished)$/u.test(name)) return t(taskLabel)
+    return `${t(taskLabel)} · ${name}`
+  }
   return activity.toolName ?? activity.title ?? activity.kind.replaceAll('-', ' ')
 }
 
@@ -141,7 +150,7 @@ function ActivityRow({ row, t }: { row: ClaudeActivityChatData; t: Translate }) 
       titleClassName="dsh-claude-flow-title"
       chevronClassName="dsh-claude-flow-chevron"
       icon={icon}
-      title={activity.kind === 'thinking' ? t('thinking') : activity.kind === 'steering' ? t(activity.title === PLAN_FEEDBACK_TITLE ? 'planFeedbackMessage' : 'steeredMessage') : title(activity)}
+      title={title(row, t)}
       open={open}
       expandable={expandable}
       expandOnRowClick

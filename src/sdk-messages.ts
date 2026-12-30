@@ -248,7 +248,7 @@ function normalizeSystem(message: Record<string, unknown>): NormalizedSdkMessage
     const taskToolUseId = string(message.tool_use_id)
     return [{
       kind: 'subagent',
-      title: description ?? taskId ?? 'Claude subagent started',
+      title: description ?? taskId ?? 'Claude task started',
       phase: 'started',
       detail: message,
       ...(taskId === undefined ? {} : { taskId }),
@@ -271,7 +271,7 @@ function normalizeSystem(message: Record<string, unknown>): NormalizedSdkMessage
     const usage = taskUsageOf(record(message.usage))
     return [{
       kind: 'subagent',
-      title: summary ?? description ?? 'Claude subagent update',
+      title: summary ?? description ?? 'Claude task update',
       phase: 'updated',
       detail: message,
       ...(taskId === undefined ? {} : { taskId }),
@@ -304,7 +304,7 @@ function normalizeSystem(message: Record<string, unknown>): NormalizedSdkMessage
             : 'running' as const
     return [{
       kind: 'subagent',
-      title: description ?? 'Claude subagent update',
+      title: description ?? 'Claude task update',
       phase: status === 'failed' || status === 'killed' ? 'failed' : status === 'completed' ? 'completed' : 'updated',
       detail: message,
       ...(taskId === undefined ? {} : { taskId }),
@@ -325,7 +325,7 @@ function normalizeSystem(message: Record<string, unknown>): NormalizedSdkMessage
     const outputFile = string(message.output_file)
     return [{
       kind: 'subagent',
-      title: summary ?? taskId ?? 'Claude subagent finished',
+      title: summary ?? taskId ?? 'Claude task finished',
       phase: failed || stopped ? 'failed' : 'completed',
       detail: message,
       ...(taskId === undefined ? {} : { taskId }),
